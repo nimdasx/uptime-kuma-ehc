@@ -1,0 +1,17 @@
+# rahasia & data lokal
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# build
+target/
+
+# editor / tooling
+.claude/
+.vscode/
+.idea/
+.DS_Store

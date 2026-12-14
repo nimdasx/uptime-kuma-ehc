@@ -1,0 +1,11 @@
+services:
+  kuma-map:
+    build: .
+    image: kuma-map:latest
+    container_name: kuma-map
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./data:/data        # satu-satunya state: map.db + background. Copy folder ini untuk pindah server.
