@@ -4,9 +4,10 @@ mod metrics;
 
 use axum::{
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Request, State},
+    middleware::{self, Next},
     http::{header, HeaderMap, StatusCode, Uri},
-    response::{sse::{Event, KeepAlive, Sse}, IntoResponse, Response},
+    response::{sse::{Event, KeepAlive, Sse}, IntoResponse, Redirect, Response},
     routing::{get, post, put},
     Json, Router,
 };
@@ -35,6 +36,9 @@ pub struct Config {
     pub kuma_mode: String,
     pub poll_seconds: u64,
     pub edit_password: String,
+    pub app_user: String,
+    pub app_pass: String,
+    pub auth_disabled: bool,
     pub data_dir: String,
 }
 
@@ -49,6 +53,8 @@ pub struct AppState {
     pub connected: AtomicBool,
     pub tx: broadcast::Sender<String>,
     pub sessions: Mutex<HashSet<String>>,
+    pub auth_sessions: Mutex<HashMap<String, std::time::Instant>>,
+    pub login_fails: Mutex<(std::time::Instant, u32)>,
 }
 
 impl AppState {
@@ -68,6 +74,15 @@ impl AppState {
             self.publish(json!({"type":"conn","connected":c}));
         }
     }
+    fn is_authed(&self, h: &HeaderMap) -> bool {
+        let Some(t) = cookie_token(h) else { return false };
+        let mut m = self.auth_sessions.lock().unwrap();
+        match m.get(&t) {
+            Some(at) if at.elapsed() < SESSION_TTL => true,
+            Some(_) => { m.remove(&t); false }
+            None => false,
+        }
+    }
     fn can_edit(&self, h: &HeaderMap) -> bool {
         if self.cfg.edit_password.is_empty() {
             return true;
@@ -81,6 +96,77 @@ impl AppState {
 }
 
 type S = Arc<AppState>;
+
+const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
+fn gen_token() -> String {
+    (0..48).map(|_| format!("{:x}", rand::random::<u8>() % 16)).collect()
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut d = (a.len() ^ b.len()) as u8;
+    for i in 0..a.len().max(b.len()) {
+        d |= a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0);
+    }
+    d == 0
+}
+
+fn cookie_token(h: &HeaderMap) -> Option<String> {
+    h.get(header::COOKIE)?.to_str().ok()?.split(';').find_map(|p| p.trim().strip_prefix("km_session=").map(String::from))
+}
+
+fn cookie_header(h: &HeaderMap, value: &str, max_age: u64) -> String {
+    let secure = h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
+    format!("km_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}", if secure { "; Secure" } else { "" })
+}
+
+/// Semua halaman dan API wajib login, kecuali halaman login itu sendiri dan /healthz.
+async fn gate(State(st): State<S>, req: Request, next: Next) -> Response {
+    if st.cfg.auth_disabled {
+        return next.run(req).await;
+    }
+    let open = matches!(req.uri().path(), "/healthz" | "/login.html" | "/style.css" | "/api/auth/login");
+    if open || st.is_authed(req.headers()) {
+        return next.run(req).await;
+    }
+    if req.uri().path().starts_with("/api/") {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    Redirect::to("/login.html").into_response()
+}
+
+async fn auth_login(State(st): State<S>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    {
+        let mut f = st.login_fails.lock().unwrap();
+        if f.0.elapsed().as_secs() > 300 { *f = (std::time::Instant::now(), 0); }
+        if f.1 >= 10 {
+            return (StatusCode::TOO_MANY_REQUESTS, "terlalu banyak percobaan, coba lagi beberapa menit lagi").into_response();
+        }
+    }
+    let u = b.get("username").and_then(|v| v.as_str()).unwrap_or("");
+    let p = b.get("password").and_then(|v| v.as_str()).unwrap_or("");
+    let ok = ct_eq(u, &st.cfg.app_user) & ct_eq(p, &st.cfg.app_pass);
+    if !ok {
+        st.login_fails.lock().unwrap().1 += 1;
+        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+        return (StatusCode::UNAUTHORIZED, "username atau password salah").into_response();
+    }
+    let token = gen_token();
+    {
+        let mut m = st.auth_sessions.lock().unwrap();
+        m.retain(|_, at| at.elapsed() < SESSION_TTL);
+        m.insert(token.clone(), std::time::Instant::now());
+    }
+    ([(header::SET_COOKIE, cookie_header(&h, &token, SESSION_TTL.as_secs()))], StatusCode::NO_CONTENT).into_response()
+}
+
+async fn auth_logout(State(st): State<S>, h: HeaderMap) -> Response {
+    if let Some(t) = cookie_token(&h) {
+        st.auth_sessions.lock().unwrap().remove(&t);
+    }
+    ([(header::SET_COOKIE, cookie_header(&h, "", 0))], StatusCode::NO_CONTENT).into_response()
+}
 
 fn bg_path(st: &AppState, id: i64) -> String {
     format!("{}/background-{}.bin", st.cfg.data_dir, id)
@@ -101,6 +187,7 @@ async fn state(State(st): State<S>, h: HeaderMap) -> impl IntoResponse {
         "connected": st.connected.load(Ordering::SeqCst),
         "kuma_url": st.cfg.kuma_public_url,
         "auth_required": !st.cfg.edit_password.is_empty(),
+        "login_enabled": !st.cfg.auth_disabled,
         "can_edit": st.can_edit(&h),
         "monitors": st.monitor_list(),
         "maps": maps,
@@ -109,10 +196,10 @@ async fn state(State(st): State<S>, h: HeaderMap) -> impl IntoResponse {
 
 async fn login(State(st): State<S>, Json(b): Json<Value>) -> Response {
     let pw = b.get("password").and_then(|v| v.as_str()).unwrap_or("");
-    if st.cfg.edit_password.is_empty() || pw != st.cfg.edit_password {
+    if st.cfg.edit_password.is_empty() || !ct_eq(pw, &st.cfg.edit_password) {
         return (StatusCode::UNAUTHORIZED, "password salah").into_response();
     }
-    let token: String = (0..32).map(|_| format!("{:x}", rand::random::<u8>() % 16)).collect();
+    let token = gen_token();
     st.sessions.lock().unwrap().insert(token.clone());
     Json(json!({"token": token})).into_response()
 }
@@ -253,10 +340,18 @@ async fn main() {
         kuma_mode: env("KUMA_MODE", "metrics"),
         poll_seconds: env("POLL_SECONDS", "10").parse().unwrap_or(10),
         edit_password: env("EDIT_PASSWORD", ""),
+        app_user: env("APP_USERNAME", "admin"),
+        app_pass: env("APP_PASSWORD", ""),
+        auth_disabled: env("AUTH_DISABLED", "") == "true",
         data_dir: env("DATA_DIR", "./data"),
     };
-    if cfg.edit_password.is_empty() {
-        tracing::warn!("EDIT_PASSWORD kosong: siapa pun yang bisa membuka map dapat mengubah layout");
+    if cfg.auth_disabled {
+        tracing::warn!("AUTH_DISABLED=true: tanpa login, siapa pun yang bisa membuka port ini bisa melihat dan mengubah map");
+    } else if cfg.app_pass.is_empty() {
+        eprintln!("APP_PASSWORD wajib diisi (atau set AUTH_DISABLED=true untuk menonaktifkan login secara eksplisit)");
+        std::process::exit(1);
+    } else if cfg.app_pass.chars().count() < 8 {
+        tracing::warn!("APP_PASSWORD kurang dari 8 karakter, sebaiknya lebih panjang");
     }
     std::fs::create_dir_all(&cfg.data_dir).expect("buat DATA_DIR");
     // migrasi v0.1.0: background tunggal -> background-1.bin
@@ -274,6 +369,8 @@ async fn main() {
         connected: AtomicBool::new(false),
         tx,
         sessions: Mutex::new(HashSet::new()),
+        auth_sessions: Mutex::new(HashMap::new()),
+        login_fails: Mutex::new((std::time::Instant::now(), 0)),
     });
 
     if !st.cfg.kuma_api_key.is_empty() && st.cfg.kuma_mode == "metrics" {
@@ -285,6 +382,8 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/state", get(state))
+        .route("/api/auth/login", post(auth_login))
+        .route("/api/auth/logout", post(auth_logout))
         .route("/api/login", post(login))
         .route("/api/maps", post(create_map))
         .route("/api/maps/:id", put(rename_map).delete(delete_map))
@@ -294,6 +393,7 @@ async fn main() {
         .route("/healthz", get(|| async { "ok" }))
         .fallback(static_files)
         .layer(axum::extract::DefaultBodyLimit::max(20 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(st.clone(), gate))
         .with_state(st);
 
     let addr = env("LISTEN", "0.0.0.0:8080");

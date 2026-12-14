@@ -2,6 +2,28 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/). Versi mengikuti `Cargo.toml`.
 
+## [0.3.0] - 2026-12-14
+
+### Ditambahkan
+- **Login wajib** untuk seluruh aplikasi: halaman, API, stream live (SSE), dan gambar background.
+  Halaman `/login.html`, sesi lewat cookie `HttpOnly` + `SameSite=Strict` (30 hari, `Secure` bila
+  di balik proxy HTTPS dengan `X-Forwarded-Proto`), tombol **Keluar**.
+- Variabel `APP_USERNAME` (default `admin`) dan `APP_PASSWORD`.
+- Pembatasan percobaan login: 10 gagal dalam 5 menit mengunci login sementara (HTTP 429);
+  tiap kegagalan ditunda 1 detik. Perbandingan kredensial dilakukan constant-time.
+- `EDIT_PASSWORD` tetap ada sebagai lapisan tambahan opsional khusus mode Edit.
+
+### Diubah (breaking)
+- Aplikasi **menolak start** bila `APP_PASSWORD` kosong. Untuk menonaktifkan login secara eksplisit
+  (mis. sudah dilindungi reverse proxy/SSO) set `AUTH_DISABLED=true`.
+- `/healthz` tetap terbuka (untuk healthcheck).
+
+### Diketahui
+- Sesi disimpan di memori: restart container mengeluarkan semua pengguna.
+- Satu akun bersama; belum ada multi-user atau peran (hanya lihat vs edit).
+- Kunci percobaan login bersifat global (bukan per IP), sehingga percobaan salah beruntun dapat
+  menahan login sah selama maksimal 5 menit.
+
 ## [0.2.0] - 2026-12-14
 
 ### Ditambahkan

@@ -68,7 +68,10 @@ const nameOf = n => n.label || (mon(n) && mon(n).name) || (n.monitor_id != null 
 /* ---------------- data ---------------- */
 const dirtyMaps = new Set();
 async function load(first) {
-  const d = await (await fetch('/api/state', {headers: hdr()})).json();
+  const res = await fetch('/api/state', {headers: hdr()});
+  if (res.status === 401) { location.href = '/login.html'; return; }
+  const d = await res.json();
+  $('btn-logout').hidden = !d.login_enabled;
   S.kumaUrl = d.kuma_url; S.canEdit = d.can_edit;
   S.monitors = new Map(d.monitors.map(m => [m.id, m]));
   const old = new Map(S.maps.map(m => [m.id, m]));
@@ -389,6 +392,7 @@ $('tool-select').onclick = () => setTool('select');
 $('tool-link').onclick = () => setTool('link');
 $('btn-label').onclick = () => { addNode({label: 'Label', icon: 'generic'}); const i = $('in-label'); if (i) { i.focus(); i.select(); } };
 $('btn-fit').onclick = fit;
+$('btn-logout').onclick = async () => { await fetch('/api/auth/logout', {method: 'POST'}); location.href = '/login.html'; };
 $('btn-all').onclick = addAll;
 $('search').oninput = renderList;
 $('btn-map-rename').onclick = renameMap;
