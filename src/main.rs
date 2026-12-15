@@ -121,7 +121,7 @@ fn cookie_header(h: &HeaderMap, value: &str, max_age: u64) -> String {
     format!("km_session={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{}", if secure { "; Secure" } else { "" })
 }
 
-/// Semua halaman dan API wajib login, kecuali halaman login itu sendiri dan /healthz.
+/// Every page and API call requires a login, except the login page itself and /healthz.
 async fn gate(State(st): State<S>, req: Request, next: Next) -> Response {
     if st.cfg.auth_disabled {
         return next.run(req).await;
@@ -141,7 +141,7 @@ async fn auth_login(State(st): State<S>, h: HeaderMap, Json(b): Json<Value>) -> 
         let mut f = st.login_fails.lock().unwrap();
         if f.0.elapsed().as_secs() > 300 { *f = (std::time::Instant::now(), 0); }
         if f.1 >= 10 {
-            return (StatusCode::TOO_MANY_REQUESTS, "terlalu banyak percobaan, coba lagi beberapa menit lagi").into_response();
+            return (StatusCode::TOO_MANY_REQUESTS, "too many attempts, try again in a few minutes").into_response();
         }
     }
     let u = b.get("username").and_then(|v| v.as_str()).unwrap_or("");
@@ -150,7 +150,7 @@ async fn auth_login(State(st): State<S>, h: HeaderMap, Json(b): Json<Value>) -> 
     if !ok {
         st.login_fails.lock().unwrap().1 += 1;
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-        return (StatusCode::UNAUTHORIZED, "username atau password salah").into_response();
+        return (StatusCode::UNAUTHORIZED, "wrong username or password").into_response();
     }
     let token = gen_token();
     {
@@ -197,7 +197,7 @@ async fn state(State(st): State<S>, h: HeaderMap) -> impl IntoResponse {
 async fn login(State(st): State<S>, Json(b): Json<Value>) -> Response {
     let pw = b.get("password").and_then(|v| v.as_str()).unwrap_or("");
     if st.cfg.edit_password.is_empty() || !ct_eq(pw, &st.cfg.edit_password) {
-        return (StatusCode::UNAUTHORIZED, "password salah").into_response();
+        return (StatusCode::UNAUTHORIZED, "wrong password").into_response();
     }
     let token = gen_token();
     st.sessions.lock().unwrap().insert(token.clone());
@@ -213,7 +213,7 @@ async fn create_map(State(st): State<S>, h: HeaderMap, Json(b): Json<Value>) -> 
     if !st.can_edit(&h) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(name) = clean_name(&b) else { return (StatusCode::BAD_REQUEST, "nama kosong / terlalu panjang").into_response() };
+    let Some(name) = clean_name(&b) else { return (StatusCode::BAD_REQUEST, "name is empty or too long").into_response() };
     match db::create_map(&st.db.lock().unwrap(), &name) {
         Ok(id) => {
             st.publish(json!({"type":"maps"}));
@@ -227,7 +227,7 @@ async fn rename_map(State(st): State<S>, h: HeaderMap, Path(id): Path<i64>, Json
     if !st.can_edit(&h) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(name) = clean_name(&b) else { return (StatusCode::BAD_REQUEST, "nama kosong / terlalu panjang").into_response() };
+    let Some(name) = clean_name(&b) else { return (StatusCode::BAD_REQUEST, "name is empty or too long").into_response() };
     match db::rename_map(&st.db.lock().unwrap(), id, &name) {
         Ok(true) => {
             st.publish(json!({"type":"maps"}));
@@ -249,7 +249,7 @@ async fn delete_map(State(st): State<S>, h: HeaderMap, Path(id): Path<i64>) -> R
             st.publish(json!({"type":"maps"}));
             StatusCode::NO_CONTENT.into_response()
         }
-        Ok(false) => (StatusCode::CONFLICT, "map tidak ada atau satu-satunya map").into_response(),
+        Ok(false) => (StatusCode::CONFLICT, "map not found, or it is the only map").into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -285,7 +285,7 @@ async fn put_bg(State(st): State<S>, h: HeaderMap, Path(id): Path<i64>, body: By
     }
     let mime = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
     if !matches!(mime, "image/png" | "image/jpeg" | "image/webp" | "image/gif") {
-        return (StatusCode::BAD_REQUEST, "hanya png/jpeg/webp/gif").into_response();
+        return (StatusCode::BAD_REQUEST, "only png/jpeg/webp/gif are allowed").into_response();
     }
     if tokio::fs::write(bg_path(&st, id), &body).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -327,7 +327,7 @@ async fn main() {
 
     let kuma_url = env("KUMA_URL", "");
     if kuma_url.is_empty() {
-        eprintln!("KUMA_URL wajib diisi");
+        eprintln!("KUMA_URL is required");
         std::process::exit(1);
     }
     let cfg = Config {
@@ -346,15 +346,15 @@ async fn main() {
         data_dir: env("DATA_DIR", "./data"),
     };
     if cfg.auth_disabled {
-        tracing::warn!("AUTH_DISABLED=true: tanpa login, siapa pun yang bisa membuka port ini bisa melihat dan mengubah map");
+        tracing::warn!("AUTH_DISABLED=true: no login, anyone who can reach this port can view and edit the maps");
     } else if cfg.app_pass.is_empty() {
-        eprintln!("APP_PASSWORD wajib diisi (atau set AUTH_DISABLED=true untuk menonaktifkan login secara eksplisit)");
+        eprintln!("APP_PASSWORD is required (or set AUTH_DISABLED=true to explicitly disable login)");
         std::process::exit(1);
     } else if cfg.app_pass.chars().count() < 8 {
-        tracing::warn!("APP_PASSWORD kurang dari 8 karakter, sebaiknya lebih panjang");
+        tracing::warn!("APP_PASSWORD is shorter than 8 characters, consider a longer one");
     }
     std::fs::create_dir_all(&cfg.data_dir).expect("buat DATA_DIR");
-    // migrasi v0.1.0: background tunggal -> background-1.bin
+    // migrate v0.1.0: single background -> background-1.bin
     let old_bg = format!("{}/background.bin", cfg.data_dir);
     let new_bg = format!("{}/background-1.bin", cfg.data_dir);
     if std::path::Path::new(&old_bg).exists() && !std::path::Path::new(&new_bg).exists() {
@@ -374,7 +374,7 @@ async fn main() {
     });
 
     if !st.cfg.kuma_api_key.is_empty() && st.cfg.kuma_mode == "metrics" {
-        tracing::info!("mode: polling /metrics tiap {}s (API key)", st.cfg.poll_seconds);
+        tracing::info!("mode: polling /metrics every {}s (API key)", st.cfg.poll_seconds);
         tokio::spawn(metrics::run(st.clone()));
     } else {
         tokio::spawn(kuma::run(st.clone()));
@@ -397,7 +397,7 @@ async fn main() {
         .with_state(st);
 
     let addr = env("LISTEN", "0.0.0.0:8080");
-    tracing::info!("kuma-map listen di {addr}");
+    tracing::info!("kuma-map listening on {addr}");
     let l = tokio::net::TcpListener::bind(&addr).await.expect("bind");
     axum::serve(l, app).await.unwrap();
 }

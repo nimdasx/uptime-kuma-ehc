@@ -1,4 +1,4 @@
-//! Mode API key: polling /metrics (Prometheus) dengan Basic Auth (user kosong, password = API key).
+//! API-key mode: poll /metrics (Prometheus format) with Basic Auth (empty user, password = API key).
 use crate::{kuma::Monitor, AppState};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -47,10 +47,10 @@ fn parse(text: &str) -> HashMap<i64, Monitor> {
 async fn poll(st: &Arc<AppState>, http: &reqwest::Client) -> Result<(), String> {
     let url = format!("{}/metrics", st.cfg.kuma_url.trim_end_matches('/'));
     let r = http.get(&url).basic_auth("", Some(&st.cfg.kuma_api_key)).send().await.map_err(|e| e.to_string())?;
-    if !r.status().is_success() { return Err(format!("HTTP {} (API key salah / belum aktif?)", r.status())); }
+    if !r.status().is_success() { return Err(format!("HTTP {} (wrong or inactive API key?)", r.status())); }
     let text = r.text().await.map_err(|e| e.to_string())?;
     let fresh = parse(&text);
-    if fresh.is_empty() { return Err("metrics kosong".into()); }
+    if fresh.is_empty() { return Err("metrics response is empty".into()); }
     let now = "metrics".to_string();
     let mut map = st.monitors.write().unwrap();
     let list_changed = map.len() != fresh.len() || fresh.keys().any(|k| !map.contains_key(k)) || fresh.iter().any(|(k, v)| map[k].name != v.name);
@@ -72,8 +72,8 @@ pub async fn run(st: Arc<AppState>) {
     let mut last_err = String::new();
     loop {
         match poll(&st, &http).await {
-            Ok(()) => { if !last_err.is_empty() { tracing::info!("metrics pulih"); last_err.clear(); } st.set_connected(true); }
-            Err(e) => { if e != last_err { tracing::error!("polling metrics gagal: {e}"); last_err = e; } st.set_connected(false); }
+            Ok(()) => { if !last_err.is_empty() { tracing::info!("metrics recovered"); last_err.clear(); } st.set_connected(true); }
+            Err(e) => { if e != last_err { tracing::error!("metrics polling failed: {e}"); last_err = e; } st.set_connected(false); }
         }
         tokio::time::sleep(every).await;
     }

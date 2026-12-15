@@ -58,7 +58,7 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
             map_id INTEGER NOT NULL DEFAULT 1);
          CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )?;
-    // migrasi dari v0.1.0 (satu map)
+    // migrate from v0.1.0 (single map)
     for t in ["nodes", "links"] {
         if !has_column(&c, t, "map_id") {
             c.execute(&format!("ALTER TABLE {t} ADD COLUMN map_id INTEGER NOT NULL DEFAULT 1"), [])?;
@@ -95,7 +95,7 @@ pub fn rename_map(c: &Connection, id: i64, name: &str) -> rusqlite::Result<bool>
     Ok(c.execute("UPDATE maps SET name=?1 WHERE id=?2", params![name, id])? > 0)
 }
 
-/// false bila map tidak ada atau tinggal satu-satunya.
+/// Returns false if the map does not exist or is the only one left.
 pub fn delete_map(c: &mut Connection, id: i64) -> rusqlite::Result<bool> {
     let n: i64 = c.query_row("SELECT COUNT(*) FROM maps", [], |r| r.get(0))?;
     if n <= 1 || !map_exists(c, id) {

@@ -1,4 +1,4 @@
-//! Klien Socket.IO ke Uptime Kuma (read-only). Menjaga cache monitor + heartbeat terakhir.
+//! Read-only Socket.IO client for Uptime Kuma. Keeps a cache of monitors + their latest heartbeat.
 use crate::AppState;
 use futures_util::FutureExt;
 use rust_socketio::{
@@ -48,7 +48,7 @@ fn apply_heartbeat(st: &AppState, hb: &Value) {
     let Some(id) = hb.get("monitorID").and_then(|x| x.as_i64()) else { return };
     let mut map = st.monitors.write().unwrap();
     let Some(m) = map.get_mut(&id) else { return };
-    // heartbeat lama (replay) tidak boleh menimpa yang lebih baru
+    // an old (replayed) heartbeat must not overwrite a newer one
     let t = hb.get("time").and_then(|x| x.as_str()).unwrap_or("").to_string();
     if !m.time.is_empty() && t < m.time {
         return;
@@ -104,10 +104,10 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
             let (cfg, li, g) = (cfg2.clone(), li.clone(), g1.clone());
             async move {
                 if api_key {
-                    return; // sesi dibuat server dari header; tunggu monitorList / loginRequired
+                    return; // session is created by the server from the header; wait for monitorList / loginRequired
                 }
                 if cfg.kuma_user.is_empty() {
-                    tracing::info!("terhubung (tanpa login, mode disableAuth)");
+                    tracing::info!("connected (no login, disableAuth mode)");
                     li.notify_one();
                     return;
                 }
@@ -117,13 +117,13 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
                         let (li, g) = (li.clone(), g.clone());
                         async move {
                             let a = args(p);
-                            // ack kadang dibungkus array: [[{ok:true}]]
+                            // the ack is sometimes wrapped in an array: [[{ok:true}]]
                             let first = a.first().and_then(|v| if v.is_array() { v.get(0) } else { Some(v) });
                             if first.and_then(|v| v.get("ok")).and_then(|v| v.as_bool()) == Some(true) {
-                                tracing::info!("login Uptime Kuma berhasil");
+                                tracing::info!("logged in to Uptime Kuma");
                                 li.notify_one();
                             } else {
-                                tracing::error!("login gagal: {:?}", first);
+                                tracing::error!("login failed: {:?}", first);
                                 g.notify_one();
                             }
                         }
@@ -131,7 +131,7 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
                     })
                     .await;
                 if let Err(e) = res {
-                    tracing::error!("emit login gagal: {e}");
+                    tracing::error!("sending login failed: {e}");
                 }
             }
             .boxed()
@@ -141,7 +141,7 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
             async move {
                 if let Some(v) = args(p).first() {
                     replace_list(&s, v);
-                    li.notify_one(); // pasti sudah terautentikasi
+                    li.notify_one(); // we are certainly authenticated now
                 }
             }
             .boxed()
@@ -202,7 +202,7 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
             let g = g4.clone();
             async move {
                 if api_key {
-                    tracing::error!("API key ditolak. Pastikan setting 'API & MCP' aktif di Kuma dan key valid/aktif");
+                    tracing::error!("API key rejected. Make sure the 'API & MCP' setting is enabled in Kuma and the key is valid/active");
                     g.notify_one();
                 }
             }
@@ -211,7 +211,7 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
         .on(Event::Close, move |_, _| {
             let g = g2.clone();
             async move {
-                tracing::warn!("koneksi ke Uptime Kuma terputus");
+                tracing::warn!("connection to Uptime Kuma lost");
                 g.notify_one();
             }
             .boxed()
@@ -228,11 +228,11 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
         .await
         .map_err(|e| format!("connect: {e}"))?;
 
-    // tunggu login (maks 30 dtk)
+    // wait for login (max 30 s)
     tokio::select! {
         _ = logged_in.notified() => {}
-        _ = gone.notified() => { let _ = client.disconnect().await; return Err("login ditolak / putus".into()); }
-        _ = tokio::time::sleep(Duration::from_secs(30)) => { let _ = client.disconnect().await; return Err("timeout login".into()); }
+        _ = gone.notified() => { let _ = client.disconnect().await; return Err("login rejected / disconnected".into()); }
+        _ = tokio::time::sleep(Duration::from_secs(30)) => { let _ = client.disconnect().await; return Err("login timeout".into()); }
     }
     st.set_connected(true);
     gone.notified().await;
@@ -244,11 +244,11 @@ async fn session(st: Arc<AppState>) -> Result<(), String> {
 pub async fn run(st: Arc<AppState>) {
     let mut backoff = 3u64;
     loop {
-        tracing::info!("menghubungkan ke {}", st.cfg.kuma_url);
+        tracing::info!("connecting to {}", st.cfg.kuma_url);
         let started = std::time::Instant::now();
         match session(st.clone()).await {
             Ok(()) => {}
-            Err(e) => tracing::error!("sesi Kuma gagal: {e}"),
+            Err(e) => tracing::error!("Kuma session failed: {e}"),
         }
         st.set_connected(false);
         backoff = if started.elapsed() > Duration::from_secs(60) { 3 } else { (backoff * 2).min(60) };

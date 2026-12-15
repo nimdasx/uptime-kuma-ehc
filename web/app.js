@@ -1,5 +1,41 @@
 'use strict';
 const NS = 'http://www.w3.org/2000/svg';
+
+/* ---- i18n: English is the source language; Indonesian is looked up in this table ---- */
+const ID = {
+  'Fit': 'Pas', 'Edit': 'Edit', 'Done': 'Selesai', 'Sign out': 'Keluar', 'Select': 'Pilih', 'Link': 'Link', '+ Label': '+ Label',
+  'Map': 'Map', 'Rename': 'Ganti nama', 'Delete map': 'Hapus map', 'Background…': 'Background…', 'Remove BG': 'Hapus BG',
+  'Monitors': 'Monitor', 'filter…': 'filter…', 'include monitors already on other maps': 'sertakan monitor yang sudah ada di map lain',
+  'This map is empty': 'Peta masih kosong', 'Click Edit, then pick monitors from the list on the left.': 'Klik Edit, lalu pilih monitor dari daftar di kiri.',
+  'Fit all nodes in view (F)': 'Muat semua node ke layar (F)', 'Select / move (V)': 'Pilih / geser (V)',
+  'Click two nodes to add or remove a link (L)': 'Klik dua node untuk membuat atau menghapus link (L)',
+  'saving…': 'menyimpan…', 'saved': 'tersimpan', 'FAILED — sign in again': 'GAGAL — login ulang', 'FAILED to save': 'GAGAL menyimpan',
+  'FAILED — server unreachable': 'GAGAL — server tidak terjangkau', 'Failed': 'Gagal', 'live': 'live', 'offline': 'offline',
+  'New map name': 'Nama map baru', 'Map name': 'Nama map', 'The last map cannot be deleted.': 'Map terakhir tidak bisa dihapus.',
+  'Delete map "{0}" with its {1} nodes and background?\nThis cannot be undone.': 'Hapus map "{0}" beserta {1} node dan background-nya?\nTidak bisa dibatalkan.',
+  'New map': 'Map baru', '+ map': '+ map', 'node': 'node', 'click to open in Uptime Kuma': 'klik untuk membuka di Uptime Kuma',
+  '{0} available': '{0} tersedia', 'Add all to this map ({0})': 'Tambah semua ke map ini ({0})', '+{0} more': '+{0} lagi',
+  'Node': 'Node', 'Monitor': 'Monitor', '(not in Kuma)': '(tidak ada di Kuma)', 'open in Kuma ↗': 'buka di Kuma ↗',
+  'Label (empty = monitor name)': 'Label (kosong = nama monitor)', 'Label': 'Label', 'name': 'nama', 'Icon': 'Ikon',
+  'Remove from map': 'Hapus dari map', 'Delete link': 'Hapus link', 'Help': 'Petunjuk',
+  'Click a monitor in the left list to place it on this map.': 'Klik monitor di daftar kiri untuk menaruhnya di map ini.',
+  'Drag a node to move it.': 'Geser node untuk memindah.', 'Link tool: click two nodes. Click again to remove.': 'Mode Link: klik dua node. Klik lagi untuk melepas.',
+  'Del remove · V select · L link · F fit': 'Del hapus · V pilih · L link · F fit', 'Scroll = zoom, drag background = pan.': 'Scroll = zoom, geser latar = pan.',
+  'Upload failed: ': 'Upload gagal: ', "Delete this map's background image?": 'Hapus gambar background map ini?',
+  'all maps': 'semua map', 'Edit password': 'Password edit', 'Wrong password': 'Password salah',
+};
+const LANG = (() => {
+  const q = new URLSearchParams(location.search).get('lang');   // ?lang=id or ?lang=en overrides and is remembered
+  if (q) localStorage.setItem('kmlang', q);
+  return localStorage.getItem('kmlang') || ((navigator.language || 'en').toLowerCase().startsWith('id') ? 'id' : 'en');
+})();
+const t = (s, ...v) => ((LANG === 'id' && ID[s]) || s).replace(/\{(\d+)\}/g, (_, i) => v[i]);
+document.documentElement.lang = LANG;
+if (LANG === 'id') {
+  document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.textContent.trim()); });
+  document.querySelectorAll('[data-it]').forEach(e => { e.title = t(e.title); });
+  document.querySelectorAll('[data-ip]').forEach(e => { e.placeholder = t(e.placeholder); });
+}
 const $ = id => document.getElementById(id);
 const NW = 120, NH = 78, PLATE = 42, SNAP = 10;   // kotak node; plate = ikon
 const CY = PLATE / 2;                                // titik sambung link (relatif ke node)
@@ -75,7 +111,7 @@ async function load(first) {
   S.kumaUrl = d.kuma_url; S.canEdit = d.can_edit;
   S.monitors = new Map(d.monitors.map(m => [m.id, m]));
   const old = new Map(S.maps.map(m => [m.id, m]));
-  // map yang sedang diedit lokal (belum tersimpan) tidak ditimpa
+  // maps with unsaved local edits are not overwritten
   S.maps = d.maps.map(m => dirtyMaps.has(m.id) && old.has(m.id) ? {...m, nodes: old.get(m.id).nodes, links: old.get(m.id).links} : m);
   if (!S.maps.some(m => m.id === S.cur)) { S.cur = S.maps[0].id; S.sel = S.selType = null; }
   setConn(d.connected);
@@ -85,7 +121,7 @@ async function load(first) {
 }
 function setConn(c) {
   const b = $('conn'); b.className = c ? 'ok' : 'bad';
-  b.querySelector('span').textContent = c ? 'live' : 'offline';
+  b.querySelector('span').textContent = c ? t('live') : t('offline');
 }
 function syncBg(forceFit) {
   const m = curMap(), key = `${m.id}:${m.bg_ver}:${m.has_bg}`;
@@ -104,7 +140,7 @@ function syncBg(forceFit) {
 }
 let saveT;
 function markDirty() {
-  dirtyMaps.add(S.cur); S.dirty = true; $('saved').textContent = 'menyimpan…';
+  dirtyMaps.add(S.cur); S.dirty = true; $('saved').textContent = t('saving…');
   clearTimeout(saveT); saveT = setTimeout(flush, 500);
 }
 async function flush() {
@@ -114,15 +150,15 @@ async function flush() {
     if (!m) { dirtyMaps.delete(id); continue; }
     try {
       const r = await fetch(`/api/maps/${id}/layout`, {method: 'PUT', headers: {'Content-Type': 'application/json', ...hdr()}, body: JSON.stringify({nodes: m.nodes, links: m.links})});
-      if (r.ok) dirtyMaps.delete(id); else fail = r.status === 401 ? 'GAGAL — login ulang' : 'GAGAL menyimpan';
-    } catch { fail = 'GAGAL — server tidak terjangkau'; }
+      if (r.ok) dirtyMaps.delete(id); else fail = r.status === 401 ? t('FAILED — sign in again') : t('FAILED to save');
+    } catch { fail = t('FAILED — server unreachable'); }
   }
   S.dirty = dirtyMaps.size > 0;
-  $('saved').textContent = fail || 'tersimpan';
+  $('saved').textContent = fail || t('saved');
 }
 async function api(method, url, body) {
   const r = await fetch(url, {method, headers: {...(body ? {'Content-Type': 'application/json'} : {}), ...hdr()}, body: body ? JSON.stringify(body) : undefined});
-  if (!r.ok) { alert(await r.text() || ('Gagal (' + r.status + ')')); return null; }
+  if (!r.ok) { alert(await r.text() || (t('Failed') + ' (' + r.status + ')')); return null; }
   return r.status === 204 ? {} : r.json();
 }
 
@@ -136,18 +172,18 @@ function switchMap(id) {
   if (S.views[id]) { S.view = {...S.views[id]}; render(); } else { render(); fit(); S.fitOnBg = !!curMap().has_bg; }
 }
 async function newMap() {
-  const name = prompt('Nama map baru'); if (!name || !name.trim()) return;
+  const name = prompt(t('New map name')); if (!name || !name.trim()) return;
   const r = await api('POST', '/api/maps', {name}); if (!r) return;
   await load(false); switchMap(r.id);
 }
 async function renameMap() {
-  const m = curMap(), name = prompt('Nama map', m.name); if (!name || !name.trim() || name === m.name) return;
+  const m = curMap(), name = prompt(t('Map name'), m.name); if (!name || !name.trim() || name === m.name) return;
   if (await api('PUT', `/api/maps/${m.id}`, {name})) await load(false);
 }
 async function deleteMap() {
   const m = curMap();
-  if (S.maps.length < 2) return alert('Map terakhir tidak bisa dihapus.');
-  if (!confirm(`Hapus map "${m.name}" beserta ${m.nodes.length} node dan background-nya?\nTidak bisa dibatalkan.`)) return;
+  if (S.maps.length < 2) return alert(t('The last map cannot be deleted.'));
+  if (!confirm(t('Delete map "{0}" with its {1} nodes and background?\nThis cannot be undone.', m.name, m.nodes.length))) return;
   dirtyMaps.delete(m.id);
   if (await api('DELETE', `/api/maps/${m.id}`)) await load(false);
 }
@@ -173,14 +209,14 @@ function renderTabs() {
     if (d) b.append(h('i', {className: 'cnt'}, String(d)));
     b.onclick = () => switchMap(m.id); box.append(b);
   }
-  if (S.edit) { const a = h('button', {className: 'tab add', title: 'Map baru'}, '+ map'); a.onclick = newMap; box.append(a); }
+  if (S.edit) { const a = h('button', {className: 'tab add', title: t('New map')}, t('+ map')); a.onclick = newMap; box.append(a); }
 }
 function renderStats() {
   let up = 0, down = 0;
   for (const n of S.nodes) { const s = stateOf(n); if (s === 'up') up++; else if (s === 'down') down++; }
   const box = $('stats'); box.replaceChildren();
   const add = (v, t, c) => box.append(h('span', {className: c || ''}, h('b', {}, String(v)), ' ' + t));
-  add(S.nodes.length, 'node'); add(up, 'up'); add(down, 'down', 'd');
+  add(S.nodes.length, t('node')); add(up, 'up'); add(down, 'down', 'd');
 }
 function endpoints(l) {
   const a = byId(l.a), b = byId(l.b); if (!a || !b) return null;
@@ -228,7 +264,7 @@ function showTip(e, n) {
     const st = stateOf(n);
     t.append(h('div', {}, (m && m.status != null && m.active ? TXT[m.status] : st === 'unk' ? 'n/a' : '') + (m && m.ping != null && m.status === 1 ? ` · ${Math.round(m.ping)} ms` : '')));
     if (m && m.msg) t.append(h('div', {}, m.msg));
-    if (!S.edit && S.kumaUrl) t.append(h('div', {}, 'klik → buka di Uptime Kuma'));
+    if (!S.edit && S.kumaUrl) t.append(h('div', {}, t('click to open in Uptime Kuma')));
   }
   t.hidden = false; moveTip(e);
 }
@@ -247,19 +283,19 @@ function renderList() {
   const q = $('search').value.toLowerCase(), all = unplaced(), box = $('list');
   box.replaceChildren();
   for (const m of all) if (!q || m.name.toLowerCase().includes(q)) box.append(monitorItem(m, () => addMonitor(m)));
-  $('side-count').textContent = `${all.length} tersedia`;
-  const b = $('btn-all'); b.textContent = `Tambah semua ke map ini (${all.length})`; b.disabled = !all.length;
+  $('side-count').textContent = t('{0} available', all.length);
+  const b = $('btn-all'); b.textContent = t('Add all to this map ({0})', all.length); b.disabled = !all.length;
 }
 function renderDowns() {
   const box = $('downs'), multi = S.maps.length > 1;
   const d = S.maps.flatMap(m => m.nodes.filter(n => stateOf(n) === 'down').map(n => ({n, m})));
   box.hidden = !d.length; if (!d.length) return;
-  box.replaceChildren(h('div', {className: 'ph'}, h('span', {}, 'DOWN'), h('span', {}, String(d.length))));
+  box.replaceChildren(h('div', {className: 'ph'}, h('span', {}, multi ? 'DOWN · ' + t('all maps') : 'DOWN'), h('span', {}, String(d.length))));
   for (const {n, m} of d.slice(0, 8)) {
     const it = h('div', {className: 'item', title: m.name}, h('i', {className: 'sq down'}), h('span', {}, nameOf(n)), multi ? h('em', {}, m.name) : '');
     it.onclick = () => { switchMap(m.id); focusNode(n); }; box.append(it);
   }
-  if (d.length > 8) box.append(h('div', {className: 'item'}, h('em', {}, `+${d.length - 8} lagi`)));
+  if (d.length > 8) box.append(h('div', {className: 'item'}, h('em', {}, t('+{0} more', d.length - 8))));
 }
 function renderInspector() {
   const box = $('insp'); box.hidden = !S.edit; if (!S.edit) return;
@@ -267,14 +303,14 @@ function renderInspector() {
   const n = S.selType === 'node' ? byId(S.sel) : null;
   if (n) {
     const m = mon(n);
-    box.append(h('div', {className: 'ph'}, 'Node'));
+    box.append(h('div', {className: 'ph'}, t('Node')));
     if (n.monitor_id != null) {
-      box.append(h('div', {className: 'f'}, h('label', {}, 'Monitor'), h('div', {}, m ? m.name : '(tidak ada di Kuma)'),
-        S.kumaUrl ? h('a', {href: `${S.kumaUrl}/dashboard/${n.monitor_id}`, target: '_blank', rel: 'noopener'}, 'buka di Kuma ↗') : ''));
+      box.append(h('div', {className: 'f'}, h('label', {}, t('Monitor')), h('div', {}, m ? m.name : t('(not in Kuma)')),
+        S.kumaUrl ? h('a', {href: `${S.kumaUrl}/dashboard/${n.monitor_id}`, target: '_blank', rel: 'noopener'}, t('open in Kuma ↗')) : ''));
     }
-    const inp = h('input', {value: n.label, placeholder: m ? m.name : 'nama', spellcheck: false, id: 'in-label'});
+    const inp = h('input', {value: n.label, placeholder: m ? m.name : t('name'), spellcheck: false, id: 'in-label'});
     inp.oninput = () => { n.label = inp.value; markDirty(); renderNodes(); renderDowns(); };
-    box.append(h('div', {className: 'f'}, h('label', {}, n.monitor_id != null ? 'Label (kosong = nama monitor)' : 'Label'), inp));
+    box.append(h('div', {className: 'f'}, h('label', {}, n.monitor_id != null ? t('Label (empty = monitor name)') : t('Label')), inp));
     const grid = h('div', {className: 'icons'});
     for (const k of ICON_NAMES) {
       const b = h('button', {title: k, className: iconOf(n.icon) === k ? 'on' : ''});
@@ -282,16 +318,16 @@ function renderInspector() {
       b.onclick = () => { n.icon = k; markDirty(); render(); };
       grid.append(b);
     }
-    box.append(h('div', {className: 'f'}, h('label', {}, 'Ikon'), grid));
-    const del = h('button', {className: 'danger'}, 'Hapus dari map'); del.onclick = deleteSel; box.append(del);
+    box.append(h('div', {className: 'f'}, h('label', {}, t('Icon')), grid));
+    const del = h('button', {className: 'danger'}, t('Remove from map')); del.onclick = deleteSel; box.append(del);
   } else if (S.selType === 'link') {
     const l = S.links.find(x => x.id === S.sel), a = l && byId(l.a), b = l && byId(l.b);
-    box.append(h('div', {className: 'ph'}, 'Link'), h('div', {className: 'f kv'}, `${a ? nameOf(a) : '?'} — ${b ? nameOf(b) : '?'}`));
-    const del = h('button', {className: 'danger'}, 'Hapus link'); del.onclick = deleteSel; box.append(del);
+    box.append(h('div', {className: 'ph'}, t('Link')), h('div', {className: 'f kv'}, `${a ? nameOf(a) : '?'} — ${b ? nameOf(b) : '?'}`));
+    const del = h('button', {className: 'danger'}, t('Delete link')); del.onclick = deleteSel; box.append(del);
   } else {
-    box.append(h('div', {className: 'ph'}, 'Petunjuk'), h('div', {className: 'hint'},
-      'Klik monitor di daftar kiri untuk menaruhnya di map ini.', h('br'), 'Geser node untuk memindah.', h('br'),
-      'Mode Link: klik dua node. Klik lagi untuk melepas.', h('br'), 'Del hapus · V pilih · L link · F fit', h('br'), 'Scroll = zoom, geser latar = pan.'));
+    box.append(h('div', {className: 'ph'}, t('Help')), h('div', {className: 'hint'},
+      t('Click a monitor in the left list to place it on this map.'), h('br'), t('Drag a node to move it.'), h('br'),
+      t('Link tool: click two nodes. Click again to remove.'), h('br'), t('Del remove · V select · L link · F fit'), h('br'), t('Scroll = zoom, drag background = pan.')));
   }
 }
 
@@ -354,8 +390,10 @@ function fit() {
   for (const n of S.nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x + NW); y1 = Math.max(y1, n.y + NH); }
   if (S.bg) { x0 = Math.min(x0, 0); y0 = Math.min(y0, 0); x1 = Math.max(x1, S.bg.w); y1 = Math.max(y1, S.bg.h); }
   if (!isFinite(x0)) { S.view = {x: 60, y: 60, k: 1}; return render(); }
-  const w = x1 - x0, hh = y1 - y0, k = Math.min(1.5, (r.width - 80) / w, (r.height - 80) / hh);
-  S.view = {k, x: (r.width - w * k) / 2 - x0 * k, y: (r.height - hh * k) / 2 - y0 * k}; render();
+  // keep clear of the bottom overlays (DOWN panel, legend) so no node ends up underneath them
+  const bottom = 56 + ($('downs').hidden ? 0 : $('downs').offsetHeight - 24);
+  const availH = r.height - bottom, w = x1 - x0, hh = y1 - y0, k = Math.min(1.1, (r.width - 80) / w, (availH - 40) / hh);
+  S.view = {k, x: (r.width - w * k) / 2 - x0 * k, y: (availH - hh * k) / 2 - y0 * k}; render();
 }
 function focusNode(n) {
   const r = svg.getBoundingClientRect(), k = Math.max(S.view.k, 0.8);
@@ -390,7 +428,7 @@ function setTool(t) {
 /* ---------------- toolbar ---------------- */
 $('tool-select').onclick = () => setTool('select');
 $('tool-link').onclick = () => setTool('link');
-$('btn-label').onclick = () => { addNode({label: 'Label', icon: 'generic'}); const i = $('in-label'); if (i) { i.focus(); i.select(); } };
+$('btn-label').onclick = () => { addNode({label: t('Label'), icon: 'generic'}); const i = $('in-label'); if (i) { i.focus(); i.select(); } };
 $('btn-fit').onclick = fit;
 $('btn-logout').onclick = async () => { await fetch('/api/auth/logout', {method: 'POST'}); location.href = '/login.html'; };
 $('btn-all').onclick = addAll;
@@ -402,21 +440,21 @@ $('btn-bg').onclick = () => $('file-bg').click();
 $('file-bg').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const r = await fetch(`/api/maps/${S.cur}/background`, {method: 'PUT', headers: {'Content-Type': f.type, ...hdr()}, body: f});
-  if (!r.ok) alert('Upload gagal: ' + await r.text());
+  if (!r.ok) alert(t('Upload failed: ') + await r.text());
   e.target.value = '';
 };
-$('btn-bg-del').onclick = async () => { if (curMap().has_bg && confirm('Hapus gambar background map ini?')) await fetch(`/api/maps/${S.cur}/background`, {method: 'DELETE', headers: hdr()}); };
+$('btn-bg-del').onclick = async () => { if (curMap().has_bg && confirm(t("Delete this map's background image?"))) await fetch(`/api/maps/${S.cur}/background`, {method: 'DELETE', headers: hdr()}); };
 $('btn-edit').onclick = async () => {
   if (!S.edit) {
     if (!S.canEdit) {
-      const pw = prompt('Password edit'); if (pw == null) return;
+      const pw = prompt(t('Edit password')); if (pw == null) return;
       const r = await fetch('/api/login', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pw})});
-      if (!r.ok) return alert('Password salah');
+      if (!r.ok) return alert(t('Wrong password'));
       S.token = (await r.json()).token; localStorage.setItem('kmtoken', S.token); S.canEdit = true;
     }
     S.edit = true;
   } else { S.edit = false; S.tool = 'select'; S.linkFrom = null; S.sel = S.selType = null; }
-  $('btn-edit').classList.toggle('on', S.edit); $('btn-edit').textContent = S.edit ? 'Selesai' : 'Edit';
+  $('btn-edit').classList.toggle('on', S.edit); $('btn-edit').textContent = S.edit ? t('Done') : t('Edit');
   $('toolbar').hidden = !S.edit; $('side').hidden = !S.edit;
   $('tool-select').classList.add('on'); $('tool-link').classList.remove('on');
   render();

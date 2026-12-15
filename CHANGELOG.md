@@ -2,6 +2,27 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/). Versi mengikuti `Cargo.toml`.
 
+## [0.4.0] - 2026-12-15
+
+### Ditambahkan
+- **README bahasa Inggris** (`README.md`) dengan screenshot, tabel konfigurasi, perbandingan sumber
+  data, catatan keamanan, dan disclaimer "tidak berafiliasi dengan Uptime Kuma". Versi Indonesia
+  dipindah ke `README.id.md`.
+- Screenshot di `docs/screenshots/` (terang, gelap, mode edit, multi map) dibuat dari data demo
+  fiktif, bukan dari instalasi nyata.
+- **UI dua bahasa**: Inggris (bawaan) dan Indonesia, mengikuti bahasa browser; paksa dengan
+  `?lang=en` atau `?lang=id`. Berlaku juga untuk halaman login.
+- Panel DOWN diberi label "all maps" bila ada lebih dari satu map.
+
+- Lisensi **MIT** (`LICENSE`, field `license` di `Cargo.toml`, bagian License di README).
+
+### Diubah
+- **Bahasa bawaan UI kini Inggris** (sebelumnya Indonesia). Browser berbahasa Indonesia tetap
+  mendapat UI Indonesia.
+- Pesan error API, log server, komentar kode, dan `.env.example` diterjemahkan ke Inggris.
+- `Fit` menyisakan ruang di bawah agar node tidak tertutup panel DOWN dan legenda; batas zoom
+  otomatis diturunkan dari 1.5 ke 1.1 agar map kecil tidak terlalu besar.
+
 ## [0.3.0] - 2026-12-14
 
 ### Ditambahkan

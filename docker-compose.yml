@@ -8,4 +8,4 @@ services:
     ports:
       - "${PORT:-8080}:8080"
     volumes:
-      - ./data:/data        # satu-satunya state: map.db + background. Copy folder ini untuk pindah server.
+      - ./data:/data        # the only state: map.db + backgrounds. Copy this folder to move servers.

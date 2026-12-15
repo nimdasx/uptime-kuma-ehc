@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,26 +12,26 @@
   <div id="stats"></div>
   <div class="grow"></div>
   <div id="conn"><i></i><span></span></div>
-  <button id="btn-fit" title="Muat semua node ke layar (F)">Fit</button>
-  <button id="btn-edit" class="solid">Edit</button>
-  <button id="btn-logout" hidden title="Keluar">Keluar</button>
+  <button id="btn-fit" data-i data-it title="Fit all nodes in view (F)">Fit</button>
+  <button id="btn-edit" class="solid" data-i>Edit</button>
+  <button id="btn-logout" hidden data-i>Sign out</button>
 </header>
 
 <nav id="tabs" hidden></nav>
 
 <div id="toolbar" hidden>
   <div class="seg">
-    <button id="tool-select" class="on" title="Pilih / geser (V)">Pilih <kbd>V</kbd></button>
-    <button id="tool-link" title="Klik dua node untuk membuat atau menghapus link (L)">Link <kbd>L</kbd></button>
+    <button id="tool-select" class="on" data-it title="Select / move (V)"><span data-i>Select</span> <kbd>V</kbd></button>
+    <button id="tool-link" data-it title="Click two nodes to add or remove a link (L)"><span data-i>Link</span> <kbd>L</kbd></button>
   </div>
-  <button id="btn-label">+ Label</button>
+  <button id="btn-label" data-i>+ Label</button>
   <span class="sep"></span>
-  <span class="lbl">Map</span>
-  <button id="btn-map-rename">Ganti nama</button>
-  <button id="btn-map-del">Hapus map</button>
+  <span class="lbl" data-i>Map</span>
+  <button id="btn-map-rename" data-i>Rename</button>
+  <button id="btn-map-del" data-i>Delete map</button>
   <span class="sep"></span>
-  <button id="btn-bg">Background…</button>
-  <button id="btn-bg-del">Hapus BG</button>
+  <button id="btn-bg" data-i>Background…</button>
+  <button id="btn-bg-del" data-i>Remove BG</button>
   <input id="file-bg" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
   <div class="grow"></div>
   <span id="saved"></span>
@@ -39,9 +39,9 @@
 
 <div id="body">
   <aside id="side" hidden>
-    <div class="ph">Monitor <span id="side-count"></span></div>
-    <input id="search" placeholder="filter…" spellcheck="false">
-    <label class="chk"><input type="checkbox" id="chk-all"> sertakan yang sudah ada di map lain</label>
+    <div class="ph"><span data-i>Monitors</span> <span id="side-count"></span></div>
+    <input id="search" data-ip placeholder="filter…" spellcheck="false">
+    <label class="chk"><input type="checkbox" id="chk-all"> <span data-i>include monitors already on other maps</span></label>
     <div id="list"></div>
     <button id="btn-all"></button>
   </aside>
@@ -55,8 +55,8 @@
       </g>
     </svg>
     <div id="empty" hidden>
-      <b>Peta masih kosong</b>
-      <span>Klik <u>Edit</u>, lalu pilih monitor dari daftar di kiri.</span>
+      <b data-i>This map is empty</b>
+      <span data-i>Click Edit, then pick monitors from the list on the left.</span>
     </div>
     <div id="downs" hidden></div>
     <div id="legend">

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Masuk — Kuma Map</title>
+<title>Sign in — Kuma Map</title>
 <link rel="stylesheet" href="style.css">
 <style>
   body{align-items:center;justify-content:center;background:var(--paper)}
@@ -18,12 +18,18 @@
 <body>
 <form id="f">
   <h1>kuma<i style="font-style:normal;color:var(--mute)">/</i>map</h1>
-  <div><label for="u">Username</label><input id="u" autocomplete="username" autofocus required></div>
-  <div><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
+  <div><label for="u" data-i>Username</label><input id="u" autocomplete="username" autofocus required></div>
+  <div><label for="p" data-i>Password</label><input id="p" type="password" autocomplete="current-password" required></div>
   <div id="err" role="alert"></div>
-  <button class="solid" id="go">Masuk</button>
+  <button class="solid" id="go" data-i>Sign in</button>
 </form>
 <script>
+const ID = {'Username': 'Username', 'Password': 'Password', 'Sign in': 'Masuk', 'Server unreachable': 'Server tidak terjangkau', 'Sign-in failed': 'Gagal masuk'};
+const q = new URLSearchParams(location.search).get('lang'); if (q) localStorage.setItem('kmlang', q);
+const LANG = localStorage.getItem('kmlang') || ((navigator.language || 'en').toLowerCase().startsWith('id') ? 'id' : 'en');
+const t = s => (LANG === 'id' && ID[s]) || s;
+document.documentElement.lang = LANG;
+document.querySelectorAll('[data-i]').forEach(e => { e.textContent = t(e.textContent.trim()); });
 document.getElementById('f').onsubmit = async e => {
   e.preventDefault();
   const err = document.getElementById('err'), go = document.getElementById('go');
@@ -32,8 +38,8 @@ document.getElementById('f').onsubmit = async e => {
     const r = await fetch('/api/auth/login', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({username: document.getElementById('u').value, password: document.getElementById('p').value})});
     if (r.ok) { location.href = '/'; return; }
-    err.textContent = (await r.text()) || 'Gagal masuk';
-  } catch { err.textContent = 'Server tidak terjangkau'; }
+    err.textContent = (await r.text()) || t('Sign-in failed');
+  } catch { err.textContent = t('Server unreachable'); }
   go.disabled = false;
 };
 </script>
