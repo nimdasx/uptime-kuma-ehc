@@ -1,0 +1,12 @@
+# Run the prebuilt image instead of building from source:
+#   docker compose -f docker-compose.image.yml up -d
+services:
+  kuma-map:
+    image: ghcr.io/nimdasx/uptime-kuma-ehc:latest
+    container_name: kuma-map
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./data:/data        # the only state: map.db + backgrounds. Copy this folder to move servers.

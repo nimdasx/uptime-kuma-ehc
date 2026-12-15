@@ -1,6 +1,6 @@
 FROM rust:1-bookworm AS build
 WORKDIR /app
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo 'fn main(){}' > src/main.rs && mkdir web && cargo build --release; rm -rf src
 COPY src ./src
 COPY web ./web

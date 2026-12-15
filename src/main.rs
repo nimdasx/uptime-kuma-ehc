@@ -354,13 +354,11 @@ async fn main() {
         tracing::warn!("APP_PASSWORD is shorter than 8 characters, consider a longer one");
     }
     std::fs::create_dir_all(&cfg.data_dir).expect("buat DATA_DIR");
-    // migrate v0.1.0: single background -> background-1.bin
-    let old_bg = format!("{}/background.bin", cfg.data_dir);
-    let new_bg = format!("{}/background-1.bin", cfg.data_dir);
-    if std::path::Path::new(&old_bg).exists() && !std::path::Path::new(&new_bg).exists() {
-        let _ = std::fs::rename(&old_bg, &new_bg);
-    }
-    let conn = db::open(&format!("{}/map.db", cfg.data_dir)).expect("buka db");
+    let conn = db::open(&format!("{}/map.db", cfg.data_dir)).unwrap_or_else(|e| {
+        eprintln!("database error: {e}");
+        std::process::exit(1);
+    });
+    tracing::info!("database ready (schema v{})", db::schema_version());
     let (tx, _) = broadcast::channel(1024);
     let st = Arc::new(AppState {
         cfg,

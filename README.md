@@ -51,30 +51,45 @@ Kuma Map keeps the monitor list and latest status in memory, stores *only the ma
 
 Requirements: Docker with Docker Compose, and an Uptime Kuma **v2** instance reachable from the container.
 
-```bash
-git clone https://github.com/nimdasx/uptime-kuma-ehc.git
-cd uptime-kuma-ehc
-cp .env.example .env
+### Option 1 — prebuilt image, no clone needed (recommended)
+
+Create an empty folder with a single `docker-compose.yml`:
+
+```yaml
+services:
+  kuma-map:
+    image: ghcr.io/nimdasx/uptime-kuma-ehc:latest   # multi-arch: amd64 + arm64
+    container_name: kuma-map
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KUMA_URL: https://kuma.example.com      # your Uptime Kuma
+      KUMA_API_KEY: uk1_xxxxxxxx              # Uptime Kuma → Settings → API Keys
+      APP_USERNAME: admin
+      APP_PASSWORD: choose-a-long-password    # required (write $$ for a literal $)
+    volumes:
+      - ./data:/data                          # all state lives here
 ```
 
-Edit `.env`:
-
-```ini
-KUMA_URL=https://kuma.example.com      # your Uptime Kuma
-KUMA_API_KEY=uk1_xxxxxxxx              # Uptime Kuma → Settings → API Keys
-APP_USERNAME=admin
-APP_PASSWORD=choose-a-long-password    # required
-```
-
-Then start it:
-
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open <http://localhost:8080>, sign in, click **Edit**, and add monitors from the left-hand list (**Add all to this map** places everything at once as a grid).
 
-> The app refuses to start without `APP_PASSWORD`. If you really want no login (for example it is already behind SSO), set `AUTH_DISABLED=true`.
+To update later: `docker compose pull && docker compose up -d`. To stay on a fixed release, use a version tag such as `:0.4.1` instead of `:latest`. Your maps are kept in `./data`.
+
+### Option 2 — build from source
+
+```bash
+git clone https://github.com/nimdasx/uptime-kuma-ehc.git
+cd uptime-kuma-ehc
+cp .env.example .env     # then edit KUMA_URL, KUMA_API_KEY, APP_PASSWORD
+docker compose up -d --build
+```
+
+> The app refuses to start without `APP_PASSWORD`. If you really want no login (for example it is already behind SSO), set `AUTH_DISABLED=true`. All other settings are listed under [Configuration](#configuration).
 
 ## Configuration
 
@@ -131,9 +146,17 @@ The UI language follows your browser; add `?lang=en` or `?lang=id` to the URL to
 - It is a single shared account; there are no per-user roles besides the optional edit password.
 - Give the Kuma API key / account the least access you can. Kuma Map never writes to Uptime Kuma.
 
-## Backup and moving to another server
+## Upgrading, backups and downgrades
 
-Everything lives in `./data` (`map.db` plus one background image per map). Stop the container, copy the folder together with `.env`, and run `docker compose up -d --build` on the new host. Upgrades from older versions migrate the data automatically (a single-map install becomes the map “Utama”).
+**Upgrading** is just pulling the new image (or rebuilding) and restarting. Read the *Migration* notes of each release in [CHANGELOG.md](CHANGELOG.md) first.
+
+- The database carries a schema version (`PRAGMA user_version`). When a new release needs a schema change, it migrates automatically at startup, each step in its own transaction (a failed step is rolled back).
+- **Before any migration, a backup is written** to `data/backups/` (`map.db.v<old>-<date>.bak`, plus any files the migration touches). The last 10 are kept. Restore by stopping the container and copying the `.bak` file back over `data/map.db` (delete `map.db-wal` and `map.db-shm` next to it).
+- **Downgrades are refused.** If the database was written by a newer release, an older one stops with a clear error instead of damaging your maps. Restore a backup if you really need to go back.
+- Pin a version tag (e.g. `:0.5.0`) rather than `:latest` in production, and upgrade deliberately.
+- Releases older than 0.5.0 have no downgrade guard; do not run them on a database that a newer release has touched.
+
+**Moving to another server:** everything lives in `./data` (`map.db` plus one background image per map). Stop the container, copy that folder together with your compose file / `.env`, and start it on the new host.
 
 ## Development
 

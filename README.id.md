@@ -27,26 +27,43 @@ Berjalan sebagai **service terpisah** di samping Uptime Kuma dan hanya *membaca*
 
 Syarat: Docker + Docker Compose, dan Uptime Kuma **v2** yang bisa dijangkau dari container.
 
-```bash
-git clone https://github.com/nimdasx/uptime-kuma-ehc.git
-cd uptime-kuma-ehc
-cp .env.example .env
+### Cara 1 — image jadi, tanpa clone (disarankan)
+
+Buat folder kosong berisi satu berkas `docker-compose.yml`:
+
+```yaml
+services:
+  kuma-map:
+    image: ghcr.io/nimdasx/uptime-kuma-ehc:latest   # multi-arch: amd64 + arm64
+    container_name: kuma-map
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      KUMA_URL: https://kuma.example.com      # alamat Uptime Kuma
+      KUMA_API_KEY: uk1_xxxxxxxx              # Uptime Kuma → Settings → API Keys
+      APP_USERNAME: admin
+      APP_PASSWORD: password-yang-panjang     # wajib (tulis $$ untuk tanda $ literal)
+    volumes:
+      - ./data:/data                          # semua state ada di sini
 ```
 
-Isi `.env`:
-
-```ini
-KUMA_URL=https://kuma.example.com      # alamat Uptime Kuma
-KUMA_API_KEY=uk1_xxxxxxxx              # Uptime Kuma → Settings → API Keys
-APP_USERNAME=admin
-APP_PASSWORD=password-yang-panjang     # wajib
-```
-
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
 Buka <http://localhost:8080>, login, klik **Edit**, lalu tambahkan monitor dari daftar di kiri (**Add all to this map** menaruh semuanya sekaligus sebagai grid).
+
+Untuk update: `docker compose pull && docker compose up -d`. Untuk menetapkan versi, pakai tag seperti `:0.4.1` alih-alih `:latest`. Map kamu tersimpan di `./data`.
+
+### Cara 2 — build dari source
+
+```bash
+git clone https://github.com/nimdasx/uptime-kuma-ehc.git
+cd uptime-kuma-ehc
+cp .env.example .env     # lalu isi KUMA_URL, KUMA_API_KEY, APP_PASSWORD
+docker compose up -d --build
+```
 
 > Aplikasi menolak start tanpa `APP_PASSWORD`. Jika memang tidak ingin ada login (mis. sudah di belakang SSO), set `AUTH_DISABLED=true`.
 
@@ -63,9 +80,17 @@ Dengan API key, data dibaca lewat polling `/metrics` (tertunda hingga `POLL_SECO
 - **Gunakan HTTPS** bila dapat diakses di luar jaringan tepercaya (reverse proxy). Cookie otomatis diberi flag `Secure` jika proxy mengirim `X-Forwarded-Proto: https`.
 - Satu akun bersama; belum ada peran per pengguna selain password edit opsional.
 
-## Backup dan pindah server
+## Upgrade, backup, dan downgrade
 
-Semua state ada di `./data`. Hentikan container, salin folder itu beserta `.env`, lalu jalankan `docker compose up -d --build` di server baru. Upgrade dari versi lama memigrasi data otomatis (instalasi satu-map menjadi map “Utama”).
+**Upgrade**: tarik image baru (atau build ulang) lalu restart. Baca catatan *Migrasi* tiap rilis di [CHANGELOG.md](CHANGELOG.md) lebih dulu.
+
+- Database menyimpan versi skema (`PRAGMA user_version`). Bila rilis baru mengubah skema, migrasi berjalan otomatis saat start, tiap langkah dalam satu transaksi (langkah yang gagal dibatalkan).
+- **Sebelum migrasi apa pun, backup ditulis** ke `data/backups/` (`map.db.v<lama>-<tanggal>.bak`, ditambah berkas yang disentuh migrasi). 10 terakhir disimpan. Untuk memulihkan: hentikan container, salin berkas `.bak` ke `data/map.db` (hapus `map.db-wal` dan `map.db-shm` di sebelahnya).
+- **Downgrade ditolak.** Jika database ditulis rilis yang lebih baru, rilis lama berhenti dengan pesan jelas dan tidak merusak map. Pulihkan dari backup bila memang harus kembali.
+- Di produksi, pakai tag versi (mis. `:0.5.0`), bukan `:latest`.
+- Rilis sebelum 0.5.0 belum punya penjaga downgrade; jangan jalankan pada database yang sudah disentuh rilis lebih baru.
+
+**Pindah server**: semua state ada di `./data`. Hentikan container, salin folder itu beserta compose/`.env`, lalu jalankan di server baru.
 
 ## Pengembangan dan disclaimer
 

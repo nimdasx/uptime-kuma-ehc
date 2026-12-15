@@ -2,6 +2,52 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/). Versi mengikuti `Cargo.toml`.
 
+## [0.5.0] - 2026-12-15
+
+### Ditambahkan
+- **Migrasi skema database bernomor** (`PRAGMA user_version`): tiap perubahan skema adalah satu
+  migrasi yang berjalan berurutan saat start, masing-masing dalam transaksi (gagal = rollback).
+  Migrasi yang ada (v1 baseline v0.1.0, v2 multi-map) dibungkus ulang dengan cara ini.
+- **Backup otomatis sebelum migrasi** ke `data/backups/` (`map.db.v<lama>-<waktu>.bak`, dibuat
+  dengan `VACUUM INTO` sehingga konsisten pada mode WAL, plus berkas yang disentuh migrasi);
+  10 backup terakhir disimpan.
+- **Penjaga downgrade**: database dengan versi skema lebih baru dari yang dikenal aplikasi ditolak
+  dengan pesan jelas, bukan dirusak.
+- Uji otomatis migrasi (`cargo test`): instalasi baru, migrasi dari fixture v0.1.0 (data dan
+  background ikut, backup bisa dibuka), database 0.2-0.4 tanpa versi, penolakan database lebih
+  baru, idempotensi, dan operasi map pada database hasil migrasi.
+- Job `test` di GitHub Actions; build image kini menunggu uji lulus.
+- `Cargo.lock` di-commit dan dipakai di Dockerfile untuk build yang dapat direproduksi.
+- README: bagian "Upgrading, backups and downgrades".
+
+### Migrasi
+- Database 0.2-0.4 (tanpa penanda versi) dikenali otomatis sebagai v2: hanya penanda versi yang
+  ditulis, **data tidak berubah dan tidak ada backup** (tidak ada migrasi yang perlu dijalankan).
+- Database 0.1.0 dibackup lalu dimigrasi seperti sebelumnya (menjadi map "Utama").
+- Setelah database ditulis rilis ini, rilis < 0.5.0 masih dapat membukanya (skema v2 sama dengan
+  0.2-0.4) tetapi tidak punya penjaga downgrade; hindari mencampur versi.
+
+### Diubah
+- Gagal membuka/memigrasi database kini menghentikan aplikasi dengan pesan error (sebelumnya panic).
+
+## [0.4.1] - 2026-12-15
+
+### Ditambahkan
+- **GitHub Actions** (`.github/workflows/docker.yml`): membangun image multi-arsitektur
+  (linux/amd64 dan linux/arm64) dan menerbitkannya ke `ghcr.io/nimdasx/uptime-kuma-ehc` pada push
+  ke `main` (tag `latest` dan `sha-…`) dan pada tag `v*` (tag `X.Y.Z` dan `X.Y`). Pull request
+  hanya menguji bahwa image bisa dibangun, tanpa menerbitkan.
+- `docker-compose.image.yml` untuk menjalankan image jadi tanpa build lokal.
+- Panduan "Quick start" di README untuk menjalankan tanpa clone repo: cukup satu
+  `docker-compose.yml` berisi image GHCR dan variabel `environment` (juga di `README.id.md`).
+
+### Diketahui
+- Package di GHCR bersifat privat saat pertama kali terbit; ubah ke publik lewat pengaturan
+  package agar bisa di-pull tanpa login.
+- Build arm64 berjalan lewat emulasi QEMU sehingga build pertama lambat (puluhan menit);
+  build berikutnya memakai cache.
+- Action dipin ke tag mayor (`@v4`, dst.), bukan ke SHA commit.
+
 ## [0.4.0] - 2026-12-15
 
 ### Ditambahkan
