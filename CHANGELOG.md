@@ -2,6 +2,13 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/). Versi mengikuti `Cargo.toml`.
 
+## [Unreleased]
+
+### Ditambahkan
+- `AGENTS.md` (minimalis): tiga aturan untuk agen AI (tanpa baris `Co-Authored-By` pada commit,
+  tanpa hardcode, changelog wajib diperbarui sebelum commit); selebihnya menunjuk ke README.
+- `CLAUDE.md` yang menunjuk ke `AGENTS.md`.
+
 ## [0.5.1] - 2026-12-15
 
 ### Diubah
