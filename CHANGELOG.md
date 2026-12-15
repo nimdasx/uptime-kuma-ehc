@@ -2,6 +2,18 @@
 
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/). Versi mengikuti `Cargo.toml`.
 
+## [0.5.1] - 2026-12-15
+
+### Diubah
+- **Build image di GitHub Actions kini native per arsitektur** (amd64 di `ubuntu-latest`, arm64 di
+  `ubuntu-24.04-arm`) lalu digabung menjadi satu tag multi-arch lewat job `merge`
+  (`docker buildx imagetools create`). Sebelumnya arm64 dibangun lewat emulasi QEMU sehingga satu
+  run memakan 30 menit lebih; sekarang hanya beberapa menit. Hasil bagi pengguna sama: satu tag
+  yang bekerja di amd64 dan arm64.
+- Run yang sedang menerbitkan dari `main` atau tag tidak lagi dibatalkan oleh push berikutnya
+  (pembatalan otomatis hanya untuk pull request).
+- `actions/checkout` dinaikkan ke v5 (Node 24).
+
 ## [0.5.0] - 2026-12-15
 
 ### Ditambahkan
